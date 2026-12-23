@@ -55,6 +55,16 @@ router.post(
         return;
       }
 
+      // Donations reference funds by name, so two with the same name can't be
+      // told apart (deleting one would clear the other's donations).
+      const duplicate = await prisma.fund.findFirst({
+        where: { organizationId: orgId, name: { equals: name, mode: "insensitive" } },
+      });
+      if (duplicate) {
+        res.status(409).json({ error: "A fund with this name already exists" });
+        return;
+      }
+
       const fund = await prisma.fund.create({
         data: {
           organizationId: orgId,

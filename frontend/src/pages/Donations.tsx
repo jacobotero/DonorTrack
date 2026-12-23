@@ -3,15 +3,13 @@ import { useSearchParams } from "react-router-dom";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { Plus, X, Upload, Download, Pencil } from "lucide-react";
 import api from "../lib/api";
+import { formatDate, toDateInputValue } from "../lib/dates";
 import type { Donation, Donor, Fund, Pagination } from "../types";
 import toast from "react-hot-toast";
+import ImportErrors, { type ImportError } from "../components/common/ImportErrors";
 
 function formatCurrency(amount: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
-}
-
-function formatDate(dateString: string) {
-  return new Date(dateString).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 const PAYMENT_METHODS = ["Cash", "Check", "Credit Card", "Bank Transfer", "Other"];
@@ -24,6 +22,8 @@ export default function Donations() {
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(searchParams.get("action") === "add");
   const [importing, setImporting] = useState(false);
+  const [importErrors, setImportErrors] = useState<ImportError[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [batchMode, setBatchMode] = useState(false);
   const [batchCount, setBatchCount] = useState(0);
@@ -43,19 +43,20 @@ export default function Donations() {
   const [form, setForm] = useState({
     donorId: searchParams.get("donorId") || "",
     amount: "",
-    donationDate: new Date().toISOString().split("T")[0],
+    donationDate: toDateInputValue(),
     paymentMethod: "", checkNumber: "", fund: "", campaign: "", notes: "",
   });
 
   const fetchDonations = (page = 1) => {
     setLoading(true);
+    setLoadFailed(false);
     const params: Record<string, string> = { page: String(page), limit: "25" };
     if (startDate) params.startDate = startDate;
     if (endDate) params.endDate = endDate;
     if (fundFilter) params.fund = fundFilter;
     api.get("/donations", { params })
       .then((res) => { setDonations(res.data.donations); setPagination(res.data.pagination); })
-      .catch(console.error)
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   };
 
@@ -80,7 +81,7 @@ export default function Donations() {
       } else {
         toast.success("Donation recorded");
         setShowAddModal(false);
-        setForm({ donorId: "", amount: "", donationDate: new Date().toISOString().split("T")[0], paymentMethod: "", checkNumber: "", fund: "", campaign: "", notes: "" });
+        setForm({ donorId: "", amount: "", donationDate: toDateInputValue(), paymentMethod: "", checkNumber: "", fund: "", campaign: "", notes: "" });
         searchParams.delete("action");
         searchParams.delete("donorId");
         setSearchParams(searchParams);
@@ -136,7 +137,7 @@ export default function Donations() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `donations-${new Date().toISOString().split("T")[0]}.csv`;
+      a.download = `donations-${toDateInputValue()}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -151,14 +152,15 @@ export default function Donations() {
     const file = e.target.files?.[0];
     if (!file) return;
     setImporting(true);
+    setImportErrors([]);
     const formData = new FormData();
     formData.append("file", file);
     try {
       const response = await api.post("/donations/import", formData, { headers: { "Content-Type": "multipart/form-data" } });
       const { imported, errors, errorDetails } = response.data;
       if (errors > 0) {
-        toast.error(`Imported ${imported} donations with ${errors} errors. Check console for details.`);
-        console.error("Import errors:", errorDetails);
+        toast.error(`Imported ${imported} donations. ${errors} row(s) had errors.`);
+        setImportErrors(errorDetails);
       } else {
         toast.success(`Successfully imported ${imported} donations`);
       }
@@ -191,6 +193,8 @@ export default function Donations() {
         </div>
       </div>
 
+      <ImportErrors errors={importErrors} onDismiss={() => setImportErrors([])} />
+
       {/* Filters */}
       <div className="flex gap-3 mb-6 flex-wrap items-end">
         <div className="flex flex-col gap-1">
@@ -215,6 +219,13 @@ export default function Donations() {
         {loading ? (
           <div className="p-8 flex justify-center">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-600" />
+          </div>
+        ) : loadFailed ? (
+          <div className="p-8 text-center text-gray-500 dark:text-gray-400">
+            <p>Couldn't load your donations. Your data is safe.</p>
+            <button onClick={() => fetchDonations()} className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 font-medium text-sm mt-2">
+              Try again
+            </button>
           </div>
         ) : donations.length === 0 ? (
           <div className="p-8 text-center text-gray-500 dark:text-gray-400"><p>No donations found.</p></div>
@@ -414,7 +425,7 @@ export default function Donations() {
                   type="button"
                   onClick={() => {
                     setShowAddModal(false); setBatchMode(false); setBatchCount(0);
-                    setForm({ donorId: "", amount: "", donationDate: new Date().toISOString().split("T")[0], paymentMethod: "", checkNumber: "", fund: "", campaign: "", notes: "" });
+                    setForm({ donorId: "", amount: "", donationDate: toDateInputValue(), paymentMethod: "", checkNumber: "", fund: "", campaign: "", notes: "" });
                     searchParams.delete("action"); searchParams.delete("donorId"); setSearchParams(searchParams);
                   }}
                   className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700"

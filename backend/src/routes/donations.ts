@@ -3,8 +3,9 @@ import prisma from "../prisma";
 import { authenticate } from "../middleware/auth";
 import { Prisma } from "@prisma/client";
 import { stringify } from "csv-stringify/sync";
-import { parse } from "csv-parse/sync";
 import multer from "multer";
+import { parseAmount, parseCsv } from "../utils/csv";
+import { isFutureDate } from "../utils/dates";
 
 const router = Router();
 
@@ -175,12 +176,11 @@ router.post(
         return;
       }
 
-      const csvContent = req.file.buffer.toString("utf-8");
-      const records: any[] = parse(csvContent, {
-        columns: true,
-        skip_empty_lines: true,
-        trim: true,
-      });
+      const records = parseCsv(req.file.buffer);
+      if (!records) {
+        res.status(400).json({ error: "This file could not be read as a CSV" });
+        return;
+      }
 
       const imported: any[] = [];
       const errors: any[] = [];
@@ -198,11 +198,11 @@ router.post(
           }
 
           // Parse and validate amount
-          const numAmount = parseFloat(row.amount);
-          if (isNaN(numAmount) || numAmount <= 0) {
+          const numAmount = parseAmount(row.amount);
+          if (numAmount === null) {
             errors.push({
               row: i + 1,
-              error: "Amount must be a positive number",
+              error: `Amount "${row.amount}" is not a valid positive number`,
             });
             continue;
           }
@@ -216,7 +216,7 @@ router.post(
             });
             continue;
           }
-          if (date > new Date()) {
+          if (isFutureDate(date)) {
             errors.push({
               row: i + 1,
               error: "Donation date cannot be in the future",
@@ -228,7 +228,7 @@ router.post(
           const donor = await prisma.donor.findFirst({
             where: {
               organizationId: orgId,
-              email: row.donorEmail,
+              email: { equals: row.donorEmail, mode: "insensitive" },
             },
           });
 
@@ -255,10 +255,10 @@ router.post(
           });
 
           imported.push(donation);
-        } catch (error: any) {
+        } catch {
           errors.push({
             row: i + 1,
-            error: error.message || "Failed to import donation",
+            error: "Could not be saved. Check for values that are too long.",
           });
         }
       }
@@ -376,7 +376,11 @@ router.post(
       }
 
       const date = new Date(donationDate);
-      if (date > new Date()) {
+      if (isNaN(date.getTime())) {
+        res.status(400).json({ error: "Invalid donation date" });
+        return;
+      }
+      if (isFutureDate(date)) {
         res.status(400).json({ error: "Donation date cannot be in the future" });
         return;
       }
@@ -457,9 +461,9 @@ router.put(
         donationDate: req.body.donationDate,
         paymentMethod: req.body.paymentMethod,
         checkNumber: req.body.checkNumber,
-        fund: req.body.fund || null,
-        campaign: req.body.campaign || null,
-        notes: req.body.notes || null,
+        fund: req.body.fund === "" ? null : req.body.fund,
+        campaign: req.body.campaign === "" ? null : req.body.campaign,
+        notes: req.body.notes === "" ? null : req.body.notes,
       };
 
       // Validate amount
@@ -475,7 +479,11 @@ router.put(
       // Validate donation date
       if (allowedFields.donationDate !== undefined) {
         const date = new Date(allowedFields.donationDate);
-        if (date > new Date()) {
+        if (isNaN(date.getTime())) {
+          res.status(400).json({ error: "Invalid donation date" });
+          return;
+        }
+        if (isFutureDate(date)) {
           res.status(400).json({ error: "Donation date cannot be in the future" });
           return;
         }

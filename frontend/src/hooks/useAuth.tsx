@@ -33,7 +33,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       api
         .get("/auth/me")
         .then((res) => setUser(res.data.user))
-        .catch(() => localStorage.removeItem("token"))
+        .catch((err) => {
+          // Only a rejected token or deleted account ends the session; a
+          // network blip or server error shouldn't sign the user out.
+          if ([401, 404].includes(err.response?.status)) localStorage.removeItem("token");
+        })
         .finally(() => setLoading(false));
     } else {
       setLoading(false);

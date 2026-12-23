@@ -20,8 +20,9 @@ import { authenticate } from "./middleware/auth";
 
 const app = express();
 
-// Trust API Gateway/CloudFront's proxy so rate limiters get real client IPs
-app.set("trust proxy", 1);
+// Requests pass through two proxies (CloudFront, then API Gateway), so the
+// visitor's address is two hops back. The rate limiters depend on this.
+app.set("trust proxy", 2);
 
 // Middleware
 app.use(

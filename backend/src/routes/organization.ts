@@ -58,6 +58,11 @@ router.put(
         smtpHost, smtpPort, smtpUser, smtpPass, smtpFromName,
       } = req.body;
 
+      if (name !== undefined && !name?.trim()) {
+        res.status(400).json({ error: "Organization name is required" });
+        return;
+      }
+
       const updated = await prisma.organization.update({
         where: { id: org.id },
         data: {
