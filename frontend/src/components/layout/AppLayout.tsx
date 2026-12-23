@@ -1,6 +1,7 @@
 import { Outlet, Navigate } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import Sidebar from "./Sidebar";
+import VerifyEmailBanner from "./VerifyEmailBanner";
 
 export default function AppLayout() {
   const { user, loading } = useAuth();
@@ -20,6 +21,7 @@ export default function AppLayout() {
       <Sidebar />
       <main className="flex-1 overflow-y-auto">
         <div className="p-4 sm:p-6 lg:p-8 pt-16 lg:pt-8">
+          <VerifyEmailBanner />
           <Outlet />
         </div>
       </main>

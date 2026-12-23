@@ -29,6 +29,17 @@ export const authLimiter = rateLimit({
   skipSuccessfulRequests: true, // Don't count successful requests
 });
 
+// Limits how many emails one visitor can trigger. authLimiter ignores successful
+// requests, so on its own it wouldn't stop someone flooding an inbox.
+export const emailLimiter = rateLimit({
+  keyGenerator,
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  message: { error: "Too many emails requested. Please try again in 15 minutes." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // Moderate limiter for data modification - 50 requests per 15 minutes
 export const modifyLimiter = rateLimit({
   keyGenerator,

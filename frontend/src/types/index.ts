@@ -2,6 +2,7 @@ export type User = {
   id: string;
   email: string;
   emailVerified: boolean;
+  emailEnabled?: boolean;
   organization: Organization | null;
 };
 

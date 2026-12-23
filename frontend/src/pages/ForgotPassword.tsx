@@ -18,8 +18,8 @@ export default function ForgotPassword() {
     try {
       await api.post("/auth/forgot-password", { email });
       setSubmitted(true);
-    } catch {
-      setError("Something went wrong. Please try again.");
+    } catch (err: any) {
+      setError(err.response?.data?.error || "Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -62,7 +62,8 @@ export default function ForgotPassword() {
 
               {error && (
                 <div className="bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-400 text-sm rounded-lg p-3 mb-4">
-                  {error}
+                  {error}{" "}
+                  <Link to="/contact" className="underline font-medium">Contact us</Link>
                 </div>
               )}
 

@@ -71,11 +71,10 @@ app.use(cookieParser());
 app.use("/api/auth", authLimiter, authRoutes); // Strict rate limiting on auth
 app.use("/api", apiLimiter); // General rate limiting on all API routes
 
-// Free to use — every route below just needs an authenticated user. No email
-// verification gate: there's no email provider configured (no Resend
-// account), so requiring verification would lock every new signup out with
-// no way to ever unlock. requireVerifiedEmail still exists, unused, in case
-// email comes back later.
+// Free to use — every route below just needs an authenticated user. Verifying an
+// email is encouraged with a banner but not required, so accounts created before
+// email worked aren't locked out. requireVerifiedEmail exists, unused, for if
+// that changes.
 app.use("/api/organization", authenticate, organizationRoutes);
 app.use("/api/donors", authenticate, donorRoutes);
 app.use("/api/donations", authenticate, donationRoutes);

@@ -4,6 +4,8 @@ import archiver from "archiver";
 import prisma from "../prisma";
 import { authenticate } from "../middleware/auth";
 import { emailService, OrgSmtpConfig } from "../utils/email";
+import { escapeHtml } from "../utils/html";
+import { applyFonts } from "../utils/pdfFonts";
 
 const router = Router();
 
@@ -42,6 +44,12 @@ function generateTaxLetterPDF(
   // Total the donations actually listed, rather than the amount stored when the
   // letter was generated: a donation edited since then would make them disagree.
   const totalAmount = donations.reduce((sum, d) => sum + d.amount, 0);
+
+  const fonts = applyFonts(doc, [
+    orgData.name, orgData.addressLine1, orgData.addressLine2, orgData.city, orgData.state,
+    donorData.firstName, donorData.lastName, donorData.addressLine1, donorData.addressLine2,
+    donorData.city, donorData.state,
+  ]);
 
   const today = new Date().toLocaleDateString("en-US", {
     month: "long",
@@ -127,10 +135,10 @@ function generateTaxLetterPDF(
   const colAmount = 350;
 
   // Table headers
-  doc.font("Helvetica-Bold");
+  doc.font(fonts.bold);
   doc.text("Date", colDate, tableTop);
   doc.text("Amount", colAmount, tableTop);
-  doc.font("Helvetica");
+  doc.font(fonts.regular);
 
   let yPosition = tableTop + 20;
 
@@ -162,14 +170,14 @@ function generateTaxLetterPDF(
   yPosition += 10;
   doc
     .moveDown()
-    .font("Helvetica-Bold")
+    .font(fonts.bold)
     .fontSize(11)
     .text(
       `Total Contributions for ${year}: $${totalAmount.toFixed(2)}`,
       colDate,
       yPosition
     );
-  doc.font("Helvetica");
+  doc.font(fonts.regular);
 
   // Footer
   doc.moveDown(2);
@@ -600,7 +608,7 @@ router.post(
         return;
       }
 
-      // Fetch the manager's login email to use as "From" address
+      // Login email, the fallback "From" when the SMTP username isn't an address
       const user = await prisma.user.findUnique({
         where: { id: req.user!.userId },
         select: { email: true },
@@ -686,7 +694,9 @@ router.post(
         user: org.smtpUser!,
         pass: org.smtpPass!,
         fromName: org.smtpFromName || org.name,
-        fromEmail: user?.email || org.smtpUser!,
+        // Providers reject or flag mail sent as an address other than the one
+        // signed in with. Some hosts use a plain username instead of an address.
+        fromEmail: org.smtpUser!.includes("@") ? org.smtpUser! : user?.email || org.smtpUser!,
       };
 
       const emailBody = `Dear ${letter.donor.firstName} ${letter.donor.lastName},
@@ -707,11 +717,11 @@ ${letter.organization.name}`;
           subject: `${letter.year} Tax Receipt from ${letter.organization.name}`,
           text: emailBody,
           html: `
-            <p>Dear ${letter.donor.firstName} ${letter.donor.lastName},</p>
-            <p>Thank you for your generous support of <strong>${letter.organization.name}</strong> during ${letter.year}.</p>
+            <p>Dear ${escapeHtml(`${letter.donor.firstName} ${letter.donor.lastName}`)},</p>
+            <p>Thank you for your generous support of <strong>${escapeHtml(letter.organization.name)}</strong> during ${letter.year}.</p>
             <p>Attached is your official tax receipt for charitable contributions. Please retain this letter for your tax records.</p>
             <p>If you have any questions, please don't hesitate to contact us.</p>
-            <p>Sincerely,<br>${letter.organization.name}</p>
+            <p>Sincerely,<br>${escapeHtml(letter.organization.name)}</p>
           `,
           attachments: [
             {

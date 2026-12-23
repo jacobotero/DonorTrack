@@ -3,6 +3,7 @@ import PDFDocument from "pdfkit";
 import { stringify } from "csv-stringify/sync";
 import prisma from "../prisma";
 import { authenticate } from "../middleware/auth";
+import { applyFonts } from "../utils/pdfFonts";
 
 const router = Router();
 
@@ -152,6 +153,8 @@ router.get(
           'attachment; filename="donation-summary-report.pdf"'
         );
         doc.pipe(res);
+
+        applyFonts(doc, [org?.name, ...reportData.summary.byFund.map((f) => f.name)]);
 
         // Title
         doc.fontSize(20).text("Donation Summary Report", { align: "center" });
@@ -355,6 +358,8 @@ router.get(
         );
         doc.pipe(res);
 
+        applyFonts(doc, [org?.name, ...funds.map((f) => f.name)]);
+
         // Title
         doc.fontSize(20).text("Fund Breakdown Report", { align: "center" });
         doc.moveDown();
@@ -500,6 +505,11 @@ router.get(
           'attachment; filename="top-donors-report.pdf"'
         );
         doc.pipe(res);
+
+        applyFonts(doc, [
+          org?.name,
+          ...topDonors.flatMap((t) => [t.donor?.firstName, t.donor?.lastName]),
+        ]);
 
         // Title
         doc.fontSize(20).text("Top Donors Report", { align: "center" });
