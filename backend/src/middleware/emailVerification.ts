@@ -2,10 +2,8 @@ import { Request, Response, NextFunction } from "express";
 import prisma from "../prisma";
 
 /**
- * Unused — no route mounts this anymore (see app.ts). There's no email
- * provider configured, so `emailVerified` can never actually become true;
- * gating on it would lock out every user with no way to unlock. Left in
- * place, dormant, in case an email provider comes back later.
+ * Unused: verification is encouraged with a banner, not required (see app.ts).
+ * Mounting this would lock out every user who hasn't verified yet.
  */
 export const requireVerifiedEmail = async (
   req: Request,

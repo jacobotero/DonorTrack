@@ -19,7 +19,7 @@ export interface OrgSmtpConfig {
   user: string;
   pass: string;
   fromName: string;
-  fromEmail: string; // org's registered email
+  fromEmail: string; // the address the org signs in to SMTP with
 }
 
 function createTransporter(config: OrgSmtpConfig) {
@@ -35,20 +35,10 @@ function createTransporter(config: OrgSmtpConfig) {
 }
 
 class EmailService {
-  // Lazily initialized on first use so dotenv has time to load
-  private getSystemTransporter(): nodemailer.Transporter | null {
-    const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
-
-    if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) {
-      return null;
-    }
-
-    return nodemailer.createTransport({
-      host: SMTP_HOST,
-      port: parseInt(SMTP_PORT || "587"),
-      secure: parseInt(SMTP_PORT || "587") === 465,
-      auth: { user: SMTP_USER, pass: SMTP_PASS },
-    });
+  // False until a real Resend key is set (AWS may hold a placeholder), so callers
+  // can say email is unavailable instead of claiming a message was sent.
+  isConfigured(): boolean {
+    return !!process.env.RESEND_API_KEY?.startsWith("re_");
   }
 
   // Send using org-specific SMTP (for tax letters sent from org's own email)
@@ -82,33 +72,31 @@ class EmailService {
 
   // Send using Resend (for verification emails etc.)
   async sendEmail(options: EmailOptions): Promise<boolean> {
-    const apiKey = process.env.RESEND_API_KEY;
-
-    if (!apiKey) {
-      console.log("\n📧 Email would be sent (Resend not configured):");
-      console.log(`To: ${options.to}`);
-      console.log(`Subject: ${options.subject}`);
-      console.log(`Body: ${options.text}`);
-      if (options.attachments) {
-        console.log(`Attachments: ${options.attachments.map((a) => a.filename).join(", ")}`);
+    if (!this.isConfigured()) {
+      // The body holds sign-in links, so only print it on a developer's machine
+      if (process.env.NODE_ENV === "development") {
+        console.log(`\n📧 Email not sent (Resend not configured)\nTo: ${options.to}\nSubject: ${options.subject}\n${options.text}\n`);
+      } else {
+        console.warn("Email not sent: Resend is not configured");
       }
-      console.log("\n");
       return false;
     }
 
     try {
-      const resend = new Resend(apiKey);
+      const resend = new Resend(process.env.RESEND_API_KEY);
       const from = `DonorTrack <noreply@donortrackapp.com>`;
 
-      await resend.emails.send({
+      // Resend reports failures in `error` rather than throwing
+      const { error } = await resend.emails.send({
         from,
         to: options.to,
         subject: options.subject,
         text: options.text,
         html: options.html || options.text,
       });
+      if (error) throw error;
 
-      console.log(`✅ Email sent successfully to ${options.to}`);
+      console.log("✅ Email sent");
       return true;
     } catch (error) {
       console.error("❌ Failed to send email:", error);

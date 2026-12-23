@@ -11,9 +11,29 @@ import {
   resetPasswordSchema,
 } from "../validators/auth";
 import { authenticate } from "../middleware/auth";
+import { emailLimiter } from "../middleware/rateLimiter";
 import { emailService } from "../utils/email";
+import { escapeHtml } from "../utils/html";
 
 const router = Router();
+
+function toUserResponse(user: {
+  id: string;
+  email: string;
+  emailVerified: boolean;
+  organization: { id: string; name: string } | null;
+}) {
+  return {
+    id: user.id,
+    email: user.email,
+    emailVerified: user.emailVerified,
+    // Lets the app offer verification only when an email can really be sent
+    emailEnabled: emailService.isConfigured(),
+    organization: user.organization
+      ? { id: user.organization.id, name: user.organization.name }
+      : null,
+  };
+}
 
 function generateVerificationToken() {
   return randomBytes(32).toString("hex");
@@ -48,7 +68,7 @@ async function sendWelcomeEmail(email: string, orgName: string) {
     html: `
       <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto;">
         <h2 style="color: #059669;">Welcome to DonorTrack!</h2>
-        <p>Hi there — <strong>${orgName}</strong> is all set up and ready to go.</p>
+        <p>Hi there — <strong>${escapeHtml(orgName)}</strong> is all set up and ready to go.</p>
         <p>Here's what you can do right now:</p>
         <ul style="padding-left:20px;line-height:2;">
           <li>Add your donors and their contact info</li>
@@ -108,24 +128,18 @@ router.post(
         });
       }
 
-      // Non-blocking — registration succeeds even if email fails
-      sendVerificationEmail(user.email, verificationToken).catch((err) => {
+      // Registration succeeds even if the email fails, but it must be awaited:
+      // Lambda freezes once the response is sent, which can lose the email.
+      await sendVerificationEmail(user.email, verificationToken).catch((err) => {
         console.error("Failed to send verification email:", err);
       });
 
       const token = generateToken({ userId: user.id, email: user.email });
 
       res.status(201).json({
-        message: "Account created successfully. Please check your email to verify your address.",
+        message: "Account created successfully.",
         token,
-        user: {
-          id: user.id,
-          email: user.email,
-          emailVerified: user.emailVerified,
-          organization: user.organization
-            ? { id: user.organization.id, name: user.organization.name }
-            : null,
-        },
+        user: toUserResponse(user),
       });
     } catch (error) {
       console.error("Register error:", error);
@@ -162,14 +176,7 @@ router.post(
 
       res.json({
         token,
-        user: {
-          id: user.id,
-          email: user.email,
-          emailVerified: user.emailVerified,
-          organization: user.organization
-            ? { id: user.organization.id, name: user.organization.name }
-            : null,
-        },
+        user: toUserResponse(user),
       });
     } catch (error) {
       console.error("Login error:", error);
@@ -195,14 +202,7 @@ router.get(
       }
 
       res.json({
-        user: {
-          id: user.id,
-          email: user.email,
-          emailVerified: user.emailVerified,
-          organization: user.organization
-            ? { id: user.organization.id, name: user.organization.name }
-            : null,
-        },
+        user: toUserResponse(user),
       });
     } catch (error) {
       console.error("Get user error:", error);
@@ -226,11 +226,16 @@ router.get(
       const user = await prisma.user.findFirst({
         where: {
           emailVerificationToken: token,
-          emailVerificationExpiry: { gt: new Date() },
         },
       });
 
-      if (!user) {
+      // The token is kept after use so opening the link twice still succeeds
+      if (user?.emailVerified) {
+        res.json({ message: "Email verified successfully" });
+        return;
+      }
+
+      if (!user || !user.emailVerificationExpiry || new Date() > user.emailVerificationExpiry) {
         res.status(400).json({ error: "Invalid or expired verification link. Please request a new one." });
         return;
       }
@@ -239,15 +244,13 @@ router.get(
         where: { id: user.id },
         data: {
           emailVerified: true,
-          emailVerificationToken: null,
-          emailVerificationExpiry: null,
         },
       });
 
       // Send welcome email now that the address is confirmed
       const org = await prisma.organization.findFirst({ where: { userId: user.id } });
       if (org) {
-        sendWelcomeEmail(user.email, org.name).catch((err) => {
+        await sendWelcomeEmail(user.email, org.name).catch((err) => {
           console.error("Failed to send welcome email:", err);
         });
       }
@@ -263,6 +266,7 @@ router.get(
 // POST /api/auth/resend-verification
 router.post(
   "/resend-verification",
+  emailLimiter,
   authenticate,
   async (req: Request, res: Response): Promise<void> => {
     try {
@@ -277,6 +281,11 @@ router.post(
 
       if (user.emailVerified) {
         res.json({ message: "Email already verified" });
+        return;
+      }
+
+      if (!emailService.isConfigured()) {
+        res.status(503).json({ error: "Email verification isn't available right now." });
         return;
       }
 
@@ -329,10 +338,19 @@ router.delete(
 // POST /api/auth/forgot-password
 router.post(
   "/forgot-password",
+  emailLimiter,
   validate(forgotPasswordSchema),
   async (req: Request, res: Response): Promise<void> => {
     const { email } = req.body;
     const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+
+    // Same answer for every address, so this doesn't reveal who has an account
+    if (!emailService.isConfigured()) {
+      res.status(503).json({
+        error: "Password reset by email isn't available right now. Please contact us for help.",
+      });
+      return;
+    }
 
     // Always return the same message to avoid leaking whether an account exists
     const genericMessage = "If an account with that email exists, a password reset link has been sent.";
@@ -341,12 +359,10 @@ router.post(
       const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
 
       if (!user) {
-        console.log(`[forgot-password] No account found for ${email}`);
         res.json({ message: genericMessage });
         return;
       }
 
-      console.log(`[forgot-password] Sending reset email to ${user.email}`);
       const resetToken = generateVerificationToken();
       const resetExpiry = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 
@@ -399,7 +415,13 @@ router.post(
 
       await prisma.user.update({
         where: { id: user.id },
-        data: { passwordHash, passwordResetToken: null, passwordResetExpiry: null },
+        data: {
+          passwordHash,
+          passwordResetToken: null,
+          passwordResetExpiry: null,
+          // Receiving the reset link proves they own the address
+          emailVerified: true,
+        },
       });
 
       res.json({ message: "Password updated successfully. You can now log in with your new password." });

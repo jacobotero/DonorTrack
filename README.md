@@ -170,7 +170,7 @@ JWT_SECRET=your-secret-key-min-32-chars
 FRONTEND_URL=http://localhost:5173
 ```
 
-`RESEND_API_KEY` and `SENTRY_DSN` are optional — without them, email sending and error reporting no-op gracefully rather than failing.
+`RESEND_API_KEY` and `SENTRY_DSN` are optional — without them, password reset and email verification are reported to users as unavailable, and error reporting is off.
 
 ---
 
