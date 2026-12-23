@@ -3,15 +3,12 @@ import { useParams, Link, useNavigate } from "react-router-dom";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { ArrowLeft, Edit2, Trash2, Plus } from "lucide-react";
 import api from "../lib/api";
+import { formatDate } from "../lib/dates";
 import type { Donor, Donation } from "../types";
 import toast from "react-hot-toast";
 
 function formatCurrency(amount: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
-}
-
-function formatDate(dateString: string) {
-  return new Date(dateString).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 export default function DonorDetail() {

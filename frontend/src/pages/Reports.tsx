@@ -53,7 +53,7 @@ export default function Reports() {
         <div className="flex gap-4 flex-wrap items-end">
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Report Type</label>
-            <select value={reportType} onChange={(e) => setReportType(e.target.value as ReportType)} className={inputClass}>
+            <select value={reportType} onChange={(e) => { setReportType(e.target.value as ReportType); setData(null); }} className={inputClass}>
               <option value="summary">Total Giving Summary</option>
               <option value="funds">Fund Report</option>
               <option value="top-donors">Top Donors</option>

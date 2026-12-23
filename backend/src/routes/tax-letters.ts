@@ -37,9 +37,12 @@ function generateTaxLetterPDF(
     zip?: string | null;
   },
   donations: Array<{ donationDate: Date; amount: number }>,
-  year: number,
-  totalAmount: number
+  year: number
 ) {
+  // Total the donations actually listed, rather than the amount stored when the
+  // letter was generated: a donation edited since then would make them disagree.
+  const totalAmount = donations.reduce((sum, d) => sum + d.amount, 0);
+
   const today = new Date().toLocaleDateString("en-US", {
     month: "long",
     day: "numeric",
@@ -349,10 +352,9 @@ router.get(
       // Generate PDF
       const doc = new PDFDocument({ margin: 50 });
 
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="tax-letter-${letter.year}-${letter.donor.firstName}-${letter.donor.lastName}.pdf"`
+      // res.attachment encodes names outside Latin-1, which setHeader rejects
+      res.attachment(
+        `tax-letter-${letter.year}-${letter.donor.firstName}-${letter.donor.lastName}.pdf`
       );
 
       doc.pipe(res);
@@ -365,8 +367,7 @@ router.get(
           donationDate: d.donationDate,
           amount: Number(d.amount),
         })),
-        letter.year,
-        Number(letter.totalAmount)
+        letter.year
       );
 
       doc.end();
@@ -391,17 +392,13 @@ router.get(
 
       const { year, donorIds } = req.query;
 
-      if (!year) {
-        res.status(400).json({ error: "Year is required" });
-        return;
-      }
-
-      const yearNum = parseInt(year as string, 10);
+      // No year means every year, matching the "All Years" filter in the UI
+      const yearNum = year ? parseInt(year as string, 10) : undefined;
 
       const letters = await prisma.taxLetter.findMany({
         where: {
           organizationId: orgId,
-          year: yearNum,
+          ...(yearNum && { year: yearNum }),
           ...(donorIds && {
             donorId: { in: (donorIds as string).split(",") },
           }),
@@ -423,20 +420,21 @@ router.get(
       res.setHeader("Content-Type", "application/zip");
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename="tax-letters-${yearNum}.zip"`
+        `attachment; filename="tax-letters-${yearNum ?? "all"}.zip"`
       );
 
       archive.pipe(res);
 
       // Generate PDFs and add to archive
+      const nameCounts = new Map<string, number>();
       for (const letter of letters) {
         const donations = await prisma.donation.findMany({
           where: {
             donorId: letter.donor.id,
             isDeleted: false,
             donationDate: {
-              gte: new Date(`${yearNum}-01-01`),
-              lte: new Date(`${yearNum}-12-31`),
+              gte: new Date(`${letter.year}-01-01`),
+              lte: new Date(`${letter.year}-12-31`),
             },
           },
           select: {
@@ -455,11 +453,14 @@ router.get(
             donationDate: d.donationDate,
             amount: Number(d.amount),
           })),
-          yearNum,
-          Number(letter.totalAmount)
+          letter.year
         );
 
-        const fileName = `${letter.donor.lastName}-${letter.donor.firstName}-${yearNum}.pdf`;
+        // Donors can share a name; without a suffix they'd overwrite each other
+        const baseName = `${letter.donor.lastName}-${letter.donor.firstName}-${letter.year}`;
+        const seen = nameCounts.get(baseName) ?? 0;
+        nameCounts.set(baseName, seen + 1);
+        const fileName = seen ? `${baseName} (${seen + 1}).pdf` : `${baseName}.pdf`;
 
         archive.append(doc as any, { name: fileName });
 
@@ -671,8 +672,7 @@ router.post(
             donationDate: d.donationDate,
             amount: Number(d.amount),
           })),
-          letter.year,
-          Number(letter.totalAmount)
+          letter.year
         );
 
         doc.end();

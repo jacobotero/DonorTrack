@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import api from "../lib/api";
+import { formatDate, toDateInputValue } from "../lib/dates";
 import type { DashboardStats, Donation } from "../types";
 
 function formatCurrency(amount: number) {
@@ -21,24 +22,16 @@ function formatCurrency(amount: number) {
   }).format(amount);
 }
 
-function formatDate(dateString: string) {
-  return new Date(dateString).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
 function getDateRange(preset: string): { startDate: string; endDate: string } {
   const now = new Date();
-  const endDate = now.toISOString().split("T")[0];
+  const endDate = toDateInputValue(now);
   let startDate = "";
 
   switch (preset) {
     case "this_week": {
       const start = new Date(now);
       start.setDate(now.getDate() - now.getDay());
-      startDate = start.toISOString().split("T")[0];
+      startDate = toDateInputValue(start);
       break;
     }
     case "last_week": {
@@ -46,40 +39,40 @@ function getDateRange(preset: string): { startDate: string; endDate: string } {
       end.setDate(now.getDate() - now.getDay() - 1);
       const start = new Date(end);
       start.setDate(end.getDate() - 6);
-      startDate = start.toISOString().split("T")[0];
-      return { startDate, endDate: end.toISOString().split("T")[0] };
+      startDate = toDateInputValue(start);
+      return { startDate, endDate: toDateInputValue(end) };
     }
     case "this_month": {
-      startDate = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split("T")[0];
+      startDate = toDateInputValue(new Date(now.getFullYear(), now.getMonth(), 1));
       break;
     }
     case "last_month": {
       const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      startDate = lastMonth.toISOString().split("T")[0];
+      startDate = toDateInputValue(lastMonth);
       const lastDay = new Date(now.getFullYear(), now.getMonth(), 0);
-      return { startDate, endDate: lastDay.toISOString().split("T")[0] };
+      return { startDate, endDate: toDateInputValue(lastDay) };
     }
     case "this_quarter": {
       const quarter = Math.floor(now.getMonth() / 3);
-      startDate = new Date(now.getFullYear(), quarter * 3, 1).toISOString().split("T")[0];
+      startDate = toDateInputValue(new Date(now.getFullYear(), quarter * 3, 1));
       break;
     }
     case "last_quarter": {
       const quarter = Math.floor(now.getMonth() / 3) - 1;
       const year = quarter < 0 ? now.getFullYear() - 1 : now.getFullYear();
       const q = quarter < 0 ? 3 : quarter;
-      startDate = new Date(year, q * 3, 1).toISOString().split("T")[0];
+      startDate = toDateInputValue(new Date(year, q * 3, 1));
       const lastDay = new Date(year, q * 3 + 3, 0);
-      return { startDate, endDate: lastDay.toISOString().split("T")[0] };
+      return { startDate, endDate: toDateInputValue(lastDay) };
     }
     case "ytd": {
-      startDate = new Date(now.getFullYear(), 0, 1).toISOString().split("T")[0];
+      startDate = toDateInputValue(new Date(now.getFullYear(), 0, 1));
       break;
     }
     case "last_year": {
       const lastYear = now.getFullYear() - 1;
-      startDate = new Date(lastYear, 0, 1).toISOString().split("T")[0];
-      return { startDate, endDate: new Date(lastYear, 11, 31).toISOString().split("T")[0] };
+      startDate = toDateInputValue(new Date(lastYear, 0, 1));
+      return { startDate, endDate: toDateInputValue(new Date(lastYear, 11, 31)) };
     }
     case "all_time":
       return { startDate: "", endDate: "" };
@@ -115,7 +108,7 @@ export default function Dashboard() {
         setStats(res.data.stats);
         setRecentDonations(res.data.recentDonations);
       })
-      .catch(console.error)
+      .catch(() => toast.error("Couldn't load your dashboard. Please refresh to try again."))
       .finally(() => setLoading(false));
   };
 

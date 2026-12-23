@@ -5,14 +5,11 @@ import {
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import api from "../lib/api";
+import { formatDate } from "../lib/dates";
 import type { TaxLetter, Donor, Organization } from "../types";
 
 function formatCurrency(amount: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
-}
-
-function formatDate(dateString: string) {
-  return new Date(dateString).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 export default function TaxLetters() {

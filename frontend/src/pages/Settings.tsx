@@ -115,7 +115,8 @@ export default function Settings() {
           taxExemptStatus: o.taxExemptStatus || "",
         });
         setEmailForm({
-          smtpHost: o.smtpHost || "",
+          // Gmail is the provider selected by default, so its host must be too
+          smtpHost: o.smtpHost || EMAIL_PROVIDERS[0].host,
           smtpPort: o.smtpPort ? String(o.smtpPort) : "587",
           smtpUser: o.smtpUser || "",
           smtpPass: "",
@@ -177,8 +178,8 @@ export default function Settings() {
       setFunds([...funds, res.data.fund]);
       setNewFundName("");
       toast.success("Fund added");
-    } catch {
-      toast.error("Failed to add fund");
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || "Failed to add fund");
     }
   };
 

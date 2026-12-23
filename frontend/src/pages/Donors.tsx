@@ -3,8 +3,10 @@ import { Link, useSearchParams } from "react-router-dom";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { Plus, Search, X, Upload, Download } from "lucide-react";
 import api from "../lib/api";
+import { toDateInputValue } from "../lib/dates";
 import type { Donor, Pagination } from "../types";
 import toast from "react-hot-toast";
+import ImportErrors, { type ImportError } from "../components/common/ImportErrors";
 
 function formatCurrency(amount: number) {
   return new Intl.NumberFormat("en-US", {
@@ -24,6 +26,8 @@ export default function Donors() {
   const [search, setSearch] = useState("");
   const [showAddModal, setShowAddModal] = useState(searchParams.get("action") === "add");
   const [importing, setImporting] = useState(false);
+  const [importErrors, setImportErrors] = useState<ImportError[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [donorTypeFilter, setDonorTypeFilter] = useState("");
   const [tagFilter, setTagFilter] = useState("");
@@ -42,15 +46,16 @@ export default function Donors() {
     notes: "",
   });
 
-  const fetchDonors = (page = 1) => {
+  const fetchDonors = (page = 1, filters = { search, donorType: donorTypeFilter, tag: tagFilter }) => {
     setLoading(true);
+    setLoadFailed(false);
     const params: Record<string, string> = { page: String(page), limit: "25" };
-    if (search) params.search = search;
-    if (donorTypeFilter) params.donorType = donorTypeFilter;
-    if (tagFilter) params.tag = tagFilter;
+    if (filters.search) params.search = filters.search;
+    if (filters.donorType) params.donorType = filters.donorType;
+    if (filters.tag) params.tag = filters.tag;
     api.get("/donors", { params })
       .then((res) => { setDonors(res.data.donors); setPagination(res.data.pagination); })
-      .catch(console.error)
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   };
 
@@ -63,7 +68,8 @@ export default function Donors() {
   const handleSearch = (e: React.FormEvent) => { e.preventDefault(); fetchDonors(); };
 
   const handleClearFilters = () => {
-    setSearch(""); setDonorTypeFilter(""); setTagFilter(""); fetchDonors(1);
+    setSearch(""); setDonorTypeFilter(""); setTagFilter("");
+    fetchDonors(1, { search: "", donorType: "", tag: "" });
   };
 
   const handleAddDonor = async (e: React.FormEvent) => {
@@ -88,7 +94,7 @@ export default function Donors() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `donors-${new Date().toISOString().split("T")[0]}.csv`;
+      a.download = `donors-${toDateInputValue()}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -103,14 +109,15 @@ export default function Donors() {
     const file = e.target.files?.[0];
     if (!file) return;
     setImporting(true);
+    setImportErrors([]);
     const formData = new FormData();
     formData.append("file", file);
     try {
       const response = await api.post("/donors/import", formData, { headers: { "Content-Type": "multipart/form-data" } });
       const { imported, errors, errorDetails } = response.data;
       if (errors > 0) {
-        toast.error(`Imported ${imported} donors with ${errors} errors. Check console for details.`);
-        console.error("Import errors:", errorDetails);
+        toast.error(`Imported ${imported} donors. ${errors} row(s) had errors.`);
+        setImportErrors(errorDetails);
       } else {
         toast.success(`Successfully imported ${imported} donors`);
       }
@@ -142,6 +149,8 @@ export default function Donors() {
           </button>
         </div>
       </div>
+
+      <ImportErrors errors={importErrors} onDismiss={() => setImportErrors([])} />
 
       {/* Search */}
       <form onSubmit={handleSearch} className="mb-4">
@@ -182,6 +191,13 @@ export default function Donors() {
         {loading ? (
           <div className="p-8 flex justify-center">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-600" />
+          </div>
+        ) : loadFailed ? (
+          <div className="p-8 text-center text-gray-500 dark:text-gray-400">
+            <p>Couldn't load your donors. Your data is safe.</p>
+            <button onClick={() => fetchDonors()} className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 font-medium text-sm mt-2">
+              Try again
+            </button>
           </div>
         ) : donors.length === 0 ? (
           <div className="p-8 text-center text-gray-500 dark:text-gray-400">

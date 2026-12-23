@@ -60,4 +60,28 @@ describe("lambda handler", () => {
     expect(result.isBase64Encoded).toBe(true);
     expect(Buffer.from(result.body, "base64").equals(pdfBytes)).toBe(true);
   });
+
+  it("rate-limits by the visitor's address, not CloudFront's", async () => {
+    // API Gateway sees CloudFront as the caller (sourceIp) and appends it to
+    // X-Forwarded-For after the real visitor's address.
+    const remainingFor = async (visitor: string) => {
+      const base = apiGatewayEvent();
+      const result: any = await handler(
+        {
+          ...base,
+          headers: { ...base.headers, "x-forwarded-for": `${visitor}, 130.176.0.1` },
+          requestContext: {
+            ...base.requestContext,
+            http: { ...base.requestContext.http, sourceIp: "130.176.0.1" },
+          },
+        },
+        {} as any,
+      );
+      return Number(result.headers["ratelimit-remaining"]);
+    };
+
+    const first = await remainingFor("203.0.113.1");
+    expect(await remainingFor("203.0.113.1")).toBe(first - 1);
+    expect(await remainingFor("203.0.113.2")).toBe(first);
+  });
 });

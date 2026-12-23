@@ -3,8 +3,8 @@ import prisma from "../prisma";
 import { authenticate } from "../middleware/auth";
 import { Prisma } from "@prisma/client";
 import { stringify } from "csv-stringify/sync";
-import { parse } from "csv-parse/sync";
 import multer from "multer";
+import { parseCsv } from "../utils/csv";
 
 const router = Router();
 
@@ -83,7 +83,7 @@ router.get(
           skip,
           take: limitNum,
           include: {
-            _count: { select: { donations: true } },
+            _count: { select: { donations: { where: { isDeleted: false } } } },
             donations: {
               where: { isDeleted: false },
               select: { amount: true },
@@ -233,12 +233,11 @@ router.post(
         return;
       }
 
-      const csvContent = req.file.buffer.toString("utf-8");
-      const records: any[] = parse(csvContent, {
-        columns: true,
-        skip_empty_lines: true,
-        trim: true,
-      });
+      const records = parseCsv(req.file.buffer);
+      if (!records) {
+        res.status(400).json({ error: "This file could not be read as a CSV" });
+        return;
+      }
 
       const imported: any[] = [];
       const errors: any[] = [];
@@ -282,7 +281,10 @@ router.post(
         } catch (error: any) {
           errors.push({
             row: i + 1,
-            error: error.message || "Failed to import donor",
+            error:
+              error.code === "P2002"
+                ? `A donor with email ${row.email} already exists`
+                : "Could not be saved. Check for values that are too long.",
           });
         }
       }
@@ -423,11 +425,18 @@ router.put(
         return;
       }
 
+      if (req.body.firstName === "" || req.body.lastName === "") {
+        res.status(400).json({ error: "First name and last name are required" });
+        return;
+      }
+
       // Whitelist allowed fields to prevent mass assignment
       const allowedFields = {
         firstName: req.body.firstName,
         lastName: req.body.lastName,
-        email: req.body.email,
+        // Blank must become null: emails are unique per org, so a second donor
+        // saved with "" would be rejected as a duplicate.
+        email: req.body.email === "" ? null : req.body.email,
         phone: req.body.phone,
         addressLine1: req.body.addressLine1,
         addressLine2: req.body.addressLine2,
